@@ -19,6 +19,8 @@ Cree endpoints en **Desarrolladores › Webhooks** o con [`POST /webhooks`](#ges
 | `order.expired` | Un pedido no se pagó a tiempo. |
 | `order.cancelled` | Se canceló un pedido no pagado. |
 | `order.refunded` | Se registró un reembolso. Se envía una vez por cada importe reembolsado. |
+| `payment.authorized` | El banco aprobó un pedido con [captura manual](/es/papelpay/manual-capture) y retuvo el importe. Incluye `authorization`. |
+| `payment.voided` | El importe retenido se liberó sin cobrar la tarjeta. Incluye `authorization`. |
 | `product.out_of_stock` | Un producto se quedó sin inventario. |
 | `product.low_stock` | Una variante de un producto físico alcanzó su umbral de inventario bajo. Incluye `variant_id` y `threshold`. |
 | `product.restocked` | Se agregó inventario a un producto. |

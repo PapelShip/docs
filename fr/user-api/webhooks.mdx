@@ -19,6 +19,8 @@ Créez des points de terminaison dans **Developers › Webhooks** ou avec [`POST
 | `order.expired` | Une commande n'a pas été payée dans les délais. |
 | `order.cancelled` | Une commande impayée a été annulée. |
 | `order.refunded` | Un remboursement a été enregistré. Envoyé une fois par montant remboursé. |
+| `payment.authorized` | La banque a approuvé une commande en [capture manuelle](/fr/papelpay/manual-capture) et bloqué le montant. Contient `authorization`. |
+| `payment.voided` | Le montant bloqué a été libéré sans débiter la carte. Contient `authorization`. |
 | `product.out_of_stock` | Un produit est en rupture de stock. |
 | `product.low_stock` | Une variante d'un produit physique a atteint son seuil de stock bas. Inclut `variant_id` et `threshold`. |
 | `product.restocked` | Du stock a été ajouté à un produit. |

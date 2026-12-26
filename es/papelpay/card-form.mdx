@@ -68,6 +68,7 @@ El marco crece y se reduce según su contenido. `mount` devuelve `{ iframe, dest
 | :-- | :-- | :-- |
 | `onReady` | El formulario se ha cargado. | `{ invoiceId }` |
 | `onPaid` | Se cobró la tarjeta. Se dispara una sola vez. | `{ invoiceId }` |
+| `onAuthorized` | El importe quedó retenido en la tarjeta para un pedido con [captura manual](/es/papelpay/manual-capture). Se ejecuta una sola vez, en lugar de `onPaid`. | `{ invoiceId }` |
 | `onDeclined` | La tarjeta fue rechazada. El cliente puede probar con otra tarjeta. | `{ invoiceId, message }` |
 | `onError` | El formulario no puede aceptar un pago. | `{ invoiceId, code }` |
 

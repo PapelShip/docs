@@ -1,0 +1,234 @@
+---
+title: "Karttan provizyon alın, tutarı sonra çekin"
+sidebarTitle: "Provizyon"
+description: "Ödeme sırasında tutarı müşterinin kartında bloke edin, sonra Store API ile çekin ya da serbest bırakın. Süreler, durumlar, webhook'lar ve hatalar bu sayfada."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "provizyon"
+  - "ön provizyon"
+  - "sonradan çekim"
+  - "capture"
+  - "void"
+  - "capture_method"
+---
+
+Provizyonlu siparişte banka ödemeyi onaylar ve tutarı kartta bloke eder, ama para henüz çekilmez. Önce siparişi kontrol eder, sonra tutarı çeker ya da serbest bırakırsınız. Parayı almadan önce stoğu doğrulamanız, siparişi incelemeniz veya teslimatı hazırlamanız gerekiyorsa bu yöntemi kullanın.
+
+<Info>
+  Provizyon her mağaza için ayrıca açılır. Açtırmak için PapelShip desteğine yazın; açılana kadar `capture_method: "manual"` ile gönderilen siparişler `MANUAL_CAPTURE_NOT_ENABLED` hatası alır. Mağazanızda PapelPay'in de açık olması gerekir. Bkz. [Genel bakış](/tr/papelpay/overview).
+</Info>
+
+## Nasıl işler
+
+<Steps>
+  <Step title="Siparişi oluşturun">
+    `POST /api/v1/invoices` çağrısında `"capture_method": "manual"` gönderin ve kart ödemesini başlatın. Müşteriyi `payment.payment_url` adresine yönlendirin ya da [kart formunu sitenizde](/tr/papelpay/card-form) gösterin.
+  </Step>
+  <Step title="Provizyonu bekleyin">
+    Banka kartı onayladığında sipariş `payment_processing` olur ve size `payment.authorized` webhook'u gelir. Bu aşamada karttan para çekilmemiş, ürün de teslim edilmemiştir.
+  </Step>
+  <Step title="Çekin ya da serbest bırakın">
+    Tutarı çekmek için `/capture`, serbest bırakmak için `/void` çağırın. Çekimden sonra sipariş `completed` olur ve PapelShip ürünleri teslim eder.
+  </Step>
+</Steps>
+
+`capture_before` saatine kadar ikisini de yapmazsanız PapelShip provizyonu kaldırır ve siparişin süresi dolar.
+
+## Provizyonlu sipariş oluşturun
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_anahtariniz" \
+  -H "x-store-hash: magaza_kimliginiz" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "alici@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Müşteriyi payment.payment_url adresine gönderin
+```
+
+</CodeGroup>
+
+| Gövde alanı | Açıklama |
+| :-- | :-- |
+| `capture_method` | `automatic` (varsayılan): kart ödeme anında çekilir. `manual`: tutar yalnızca bloke edilir. |
+| `capture_within_minutes` | Çekim için tanıdığınız süre, `15` ile `1440` dakika arası. Varsayılan `1440` (24 saat). Yalnızca `manual` ile gönderilebilir. |
+
+`capture_method` hem siparişte hem `payment` nesnesinde döner. Kart ödemesini sonra `POST /invoices/{invoiceId}/papelpay` ile başlatmak isterseniz `payment_method` göndermeyin.
+
+<Note>
+  Provizyon tek seferlik siparişler içindir. `auto_renew: true` ile birlikte kullanılamaz; müşteri de ödeme sayfasında siparişi aboneliğe çeviremez.
+</Note>
+
+## Tutarı çekin
+
+Çağrı gövde almaz ve her zaman bloke edilen tutarın tamamını çeker. Tekrar çağırmanızda sakınca yoktur: tutarı çekilmiş bir sipariş aynı sonucu döner.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_anahtariniz" \
+  -H "x-store-hash: magaza_kimliginiz"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Cevap (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+Banka onayı sonradan gelecekse `authorization.status` değeri `capturing` olur. `order.completed` gelmeden kendi tarafınızda teslimat yapmayın.
+
+## Provizyonu kaldırın
+
+Tutarı çekmeyecekseniz `/void` çağırın. Provizyonun kalktığı onaylanınca sipariş iptal edilir.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_anahtariniz" \
+  -H "x-store-hash: magaza_kimliginiz"
+```
+
+Cevapta `invoice` gelir; provizyonun durumu `invoice.authorization` içindedir. Durum `voiding` ise onay henüz gelmemiştir, `payment.voided` webhook'unu bekleyin. Kartında provizyon olan bir siparişte `POST /invoices/{invoiceId}/cancel` de aynı işi yapar.
+
+Tutarı çektikten sonra parayı geri vermek için siparişi iade edin.
+
+## Provizyonu okuyun
+
+`GET /api/v1/invoices/{invoiceId}/authorization` güncel durumu, son çekim saatini ve ödeme için şu ana kadar kaydedilen ücretleri döner. `GET /invoices/{invoiceId}` cevabında da `authorization` bulunur, ancak ücretler yer almaz; müşteri kartını girene kadar değeri `null` olur.
+
+| Alan | Anlamı |
+| :-- | :-- |
+| `status` | Provizyonun durumu. Sonraki tabloya bakın. |
+| `amount_cents`, `currency` | Bloke edilen tutar. |
+| `authorized_at` | Bankanın kartı onayladığı zaman. |
+| `capture_before` | Çekim için son saat. Banka tutarı daha kısa süre bloke ediyorsa `capture_within_minutes` ile hesapladığınızdan erken olabilir; her zaman bu değeri esas alın. |
+| `captured_at`, `voided_at` | Tutarın çekildiği ya da provizyonun kalktığı zaman, yoksa `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` ya da `released_by_bank`. Provizyon kalkmadıysa veya kaldırılmıyorsa `null`. |
+| `fees` | `{ type, amount }` listesi; `type` değeri `card_processing`, `refund` ya da `dispute` olur. Ücretler o an okunamıyorsa `null`. Yalnızca bu uçta bulunur. |
+
+| Durum | Anlamı |
+| :-- | :-- |
+| `pending` | Müşteri ödemeyi bankasında onaylıyor. |
+| `authorized` | Tutar bloke edildi. Çekebilir ya da serbest bırakabilirsiniz. |
+| `capturing` | Çekim onayı bekleniyor. |
+| `captured` | Tutar karttan çekildi. |
+| `voiding` | Provizyonun kalktığına dair onay bekleniyor. |
+| `voided` | Provizyon kalktı, karttan para çekilmedi. |
+| `failed` | Kart reddedildi. Müşteri aynı siparişte tekrar deneyebilir. |
+
+## Webhook'lar
+
+| Olay | Ne zaman |
+| :-- | :-- |
+| `payment.authorized` | Banka kartı onayladı ve tutarı bloke etti. |
+| `order.completed` | Tutarı çektiniz ve sipariş teslim edildi. |
+| `payment.voided` | Provizyon, karttan para çekilmeden kalktı. |
+| `order.cancelled` | Provizyonu siz kaldırdıysanız `payment.voided` ile birlikte gelir. |
+| `order.expired` | Provizyon başka bir nedenle, örneğin süre dolduğu için kalktıysa `payment.voided` ile birlikte gelir. |
+
+`payment.authorized` ve `payment.voided` olaylarında `data.object` siparişi ve `authorization` nesnesini taşır:
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+Örnek kısaltılmıştır. Gövdenin tamamı ve imza doğrulaması için [Webhook'lar](/tr/user-api/webhooks) sayfasına bakın.
+
+<Tip>
+  JavaScript SDK kullanıyorsanız `PapelShip.papelpay.mount` çağrısına `onAuthorized` ekleyin. Tutar bloke edildiğinde `onPaid` yerine bu çalışır ve `{ invoiceId }` alır.
+</Tip>
+
+## Hatalar
+
+| Kod | Durum | Anlamı |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | Mağazanızda provizyon açık değil. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` sınırların dışında ya da `manual` olmadan gönderildi, veya `manual` ile `auto_renew: true` birlikte kullanıldı. Alanın adı `details.field` içindedir. |
+| `NOT_AUTHORIZED` | `409` | Bu sipariş için henüz bloke edilmiş bir tutar yok. `payment.authorized` olayını bekleyin. |
+| `CAPTURE_FAILED` | `409` | Tutar çekilemedi ama hâlâ bloke. Tekrar deneyin ya da serbest bırakın. |
+| `AUTHORIZATION_VOIDED` | `409` | Provizyon kalkmış. Yeni bir sipariş oluşturun. |
+| `ALREADY_CAPTURED` | `409` | Çekim başladığı için provizyon kaldırılamaz. Siparişi iade edin. |
+| `INVOICE_PAID` | `409` | Ödenmiş bir siparişte `/void` çağırdınız. Siparişi iade edin. |
+| `VOID_FAILED` | `409` | Provizyon kaldırılamadı. Biraz sonra tekrar deneyin. |
+| `PAYMENT_AUTHORIZED` | `409` | Kartında provizyon olan bir siparişte `/complete` çağırdınız. `/capture` ya da `/void` kullanın. |
+| `NOT_FOUND` | `404` | Sipariş bulunamadı ya da okunacak bir provizyonu yok. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Kart ödemeleri kısa süreliğine duraklatıldı. Sonra tekrar deneyin. |

@@ -1,0 +1,234 @@
+---
+title: "Холдирование: списание с карты позже"
+sidebarTitle: "Холдирование"
+description: "Заблокируйте сумму на карте клиента при оплате, а затем спишите или освободите ее через Store API. Сроки, статусы, вебхуки и ошибки на одной странице."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "холдирование"
+  - "двухстадийная оплата"
+  - "блокировка средств"
+  - "capture"
+  - "void"
+  - "capture_method"
+---
+
+При холдировании банк клиента одобряет платеж и блокирует сумму на карте, но деньги пока не списываются. Вы сначала проверяете заказ, а затем списываете сумму или освобождаете ее. Это удобно, когда до получения денег нужно подтвердить наличие товара, проверить заказ или подготовить доставку.
+
+<Info>
+  Холдирование включается отдельно для каждого магазина. Чтобы его включить, напишите в поддержку PapelShip; до этого заказы с `capture_method: "manual"` завершаются ошибкой `MANUAL_CAPTURE_NOT_ENABLED`. PapelPay также должен быть активирован в вашем магазине. См. [Обзор](/ru/papelpay/overview).
+</Info>
+
+## Как это работает
+
+<Steps>
+  <Step title="Создайте заказ">
+    Вызовите `POST /api/v1/invoices` с `"capture_method": "manual"` и запустите оплату картой. Отправьте клиента на `payment.payment_url` или покажите [форму карты на своем сайте](/ru/papelpay/card-form).
+  </Step>
+  <Step title="Дождитесь блокировки">
+    Когда банк одобрит карту, заказ перейдет в статус `payment_processing`, а вы получите вебхук `payment.authorized`. На этом этапе деньги еще не списаны и товар не выдан.
+  </Step>
+  <Step title="Спишите или освободите сумму">
+    Вызовите `/capture`, чтобы списать деньги, или `/void`, чтобы освободить сумму. После списания заказ переходит в статус `completed`, и PapelShip доставляет товары.
+  </Step>
+</Steps>
+
+Если до `capture_before` вы не сделаете ни того, ни другого, PapelShip снимет блокировку и заказ истечет.
+
+## Создайте заказ с холдированием
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "buyer@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Send the customer to payment.payment_url
+```
+
+</CodeGroup>
+
+| Поле тела запроса | Примечания |
+| :-- | :-- |
+| `capture_method` | `automatic` (по умолчанию): деньги списываются при оплате. `manual`: сумма только блокируется. |
+| `capture_within_minutes` | Сколько времени у вас есть на списание, от `15` до `1440` минут. По умолчанию `1440` (24 часа). Допускается только вместе с `manual`. |
+
+`capture_method` возвращается и в заказе, и в объекте `payment`. Если хотите запустить оплату картой позже через `POST /invoices/{invoiceId}/papelpay`, не передавайте `payment_method`.
+
+<Note>
+  Холдирование работает только для разовых заказов. Его нельзя сочетать с `auto_renew: true`, и клиент не сможет превратить заказ в подписку на странице оплаты.
+</Note>
+
+## Спишите сумму
+
+Запрос не принимает тела и всегда списывает всю заблокированную сумму. Его можно безопасно повторять: для уже списанного заказа вернется тот же результат.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Ответ (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+Если банк подтвердит списание позже, `authorization.status` будет `capturing`. Не выдавайте ничего со своей стороны, пока не получите `order.completed`.
+
+## Снимите блокировку
+
+Если вы не хотите списывать деньги, вызовите `/void`. Заказ отменяется, как только снятие блокировки подтверждено.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+В ответе возвращается `invoice`, а состояние блокировки находится в `invoice.authorization`. Статус `voiding` означает, что подтверждения еще нет: дождитесь вебхука `payment.voided`. Для заказа с заблокированной суммой `POST /invoices/{invoiceId}/cancel` делает то же самое.
+
+Чтобы вернуть деньги после списания, оформите возврат по заказу.
+
+## Получите данные о блокировке
+
+`GET /api/v1/invoices/{invoiceId}/authorization` возвращает текущее состояние, крайний срок списания и комиссии, записанные по платежу на данный момент. `GET /invoices/{invoiceId}` тоже содержит `authorization`, но без комиссий; пока клиент не отправил данные карты, значение равно `null`.
+
+| Поле | Значение |
+| :-- | :-- |
+| `status` | Состояние блокировки. См. следующую таблицу. |
+| `amount_cents`, `currency` | Заблокированная сумма. |
+| `authorized_at` | Когда банк одобрил карту. |
+| `capture_before` | Крайний срок списания. Он может наступить раньше, чем следует из `capture_within_minutes`, если банк держит сумму меньше времени, поэтому всегда ориентируйтесь на это значение. |
+| `captured_at`, `voided_at` | Когда деньги списаны или блокировка снята, иначе `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` или `released_by_bank`. `null`, если блокировка не снята и не снимается. |
+| `fees` | Список `{ type, amount }`, где `type` равен `card_processing`, `refund` или `dispute`. `null`, если комиссии сейчас нельзя прочитать. Только в этом эндпоинте. |
+
+| Статус | Значение |
+| :-- | :-- |
+| `pending` | Клиент еще подтверждает платеж в своем банке. |
+| `authorized` | Сумма заблокирована. Спишите или освободите ее. |
+| `capturing` | Списание ожидает подтверждения. |
+| `captured` | Деньги списаны с карты. |
+| `voiding` | Снятие блокировки ожидает подтверждения. |
+| `voided` | Блокировка снята, деньги не списаны. |
+| `failed` | Карта отклонена. Клиент может повторить попытку в том же заказе. |
+
+## Вебхуки
+
+| Событие | Когда |
+| :-- | :-- |
+| `payment.authorized` | Банк одобрил карту и заблокировал сумму. |
+| `order.completed` | Вы списали деньги, и заказ доставлен. |
+| `payment.voided` | Блокировка снята без списания с карты. |
+| `order.cancelled` | Приходит вместе с `payment.voided`, если блокировку сняли вы. |
+| `order.expired` | Приходит вместе с `payment.voided`, если блокировка закончилась по другой причине, например истек срок. |
+
+В `payment.authorized` и `payment.voided` объект `data.object` содержит заказ и вложенный объект `authorization`:
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+Пример сокращен. Полная структура события и проверка подписи описаны в разделе [Вебхуки](/ru/user-api/webhooks).
+
+<Tip>
+  Если вы используете JavaScript SDK, передайте `onAuthorized` в `PapelShip.papelpay.mount`. Он вызывается с `{ invoiceId }` вместо `onPaid`, когда сумма заблокирована.
+</Tip>
+
+## Ошибки
+
+| Код | Статус | Значение |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | Холдирование не включено для вашего магазина. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` вне допустимых границ или передан без `manual`, либо `manual` указан вместе с `auto_renew: true`. Поле названо в `details.field`. |
+| `NOT_AUTHORIZED` | `409` | По этому заказу пока ничего не заблокировано. Дождитесь `payment.authorized`. |
+| `CAPTURE_FAILED` | `409` | Списать деньги не удалось. Сумма по-прежнему заблокирована: повторите попытку или освободите ее. |
+| `AUTHORIZATION_VOIDED` | `409` | Блокировка снята. Создайте новый заказ. |
+| `ALREADY_CAPTURED` | `409` | Списание уже началось, снять блокировку нельзя. Оформите возврат. |
+| `INVOICE_PAID` | `409` | Вы вызвали `/void` для оплаченного заказа. Оформите возврат. |
+| `VOID_FAILED` | `409` | Снять блокировку не удалось. Повторите попытку чуть позже. |
+| `PAYMENT_AUTHORIZED` | `409` | Вы вызвали `/complete` для заказа с заблокированной суммой. Используйте `/capture` или `/void`. |
+| `NOT_FOUND` | `404` | Заказ не найден, или по нему нет блокировки. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Оплата картой временно приостановлена. Повторите попытку позже. |

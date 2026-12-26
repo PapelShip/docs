@@ -19,6 +19,8 @@ Create endpoints in **Developers › Webhooks** or with [`POST /webhooks`](#mana
 | `order.expired` | An order wasn't paid in time. |
 | `order.cancelled` | An unpaid order was cancelled. |
 | `order.refunded` | A refund was recorded. Sent once per refunded amount. |
+| `payment.authorized` | The bank approved a [manual capture](/en/papelpay/manual-capture) order and holds the amount. Includes `authorization`. |
+| `payment.voided` | The held amount was released without charging the card. Includes `authorization`. |
 | `product.out_of_stock` | A product ran out of stock. |
 | `product.low_stock` | A variant of a physical product reached its low stock threshold. Includes `variant_id` and `threshold`. |
 | `product.restocked` | Stock was added to a product. |

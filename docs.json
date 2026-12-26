@@ -87,7 +87,8 @@
                 "pages": [
                   "en/papelpay/overview",
                   "en/papelpay/subscriptions",
-                  "en/papelpay/card-form"
+                  "en/papelpay/card-form",
+                  "en/papelpay/manual-capture"
                 ]
               }
             ],
@@ -195,7 +196,8 @@
                 "pages": [
                   "tr/papelpay/overview",
                   "tr/papelpay/subscriptions",
-                  "tr/papelpay/card-form"
+                  "tr/papelpay/card-form",
+                  "tr/papelpay/manual-capture"
                 ]
               }
             ],
@@ -297,7 +299,8 @@
                 "pages": [
                   "ru/papelpay/overview",
                   "ru/papelpay/subscriptions",
-                  "ru/papelpay/card-form"
+                  "ru/papelpay/card-form",
+                  "ru/papelpay/manual-capture"
                 ]
               }
             ]
@@ -391,7 +394,8 @@
                 "pages": [
                   "fr/papelpay/overview",
                   "fr/papelpay/subscriptions",
-                  "fr/papelpay/card-form"
+                  "fr/papelpay/card-form",
+                  "fr/papelpay/manual-capture"
                 ]
               }
             ]
@@ -485,7 +489,8 @@
                 "pages": [
                   "uk/papelpay/overview",
                   "uk/papelpay/subscriptions",
-                  "uk/papelpay/card-form"
+                  "uk/papelpay/card-form",
+                  "uk/papelpay/manual-capture"
                 ]
               }
             ]
@@ -579,7 +584,8 @@
                 "pages": [
                   "de/papelpay/overview",
                   "de/papelpay/subscriptions",
-                  "de/papelpay/card-form"
+                  "de/papelpay/card-form",
+                  "de/papelpay/manual-capture"
                 ]
               }
             ]
@@ -673,7 +679,8 @@
                 "pages": [
                   "es/papelpay/overview",
                   "es/papelpay/subscriptions",
-                  "es/papelpay/card-form"
+                  "es/papelpay/card-form",
+                  "es/papelpay/manual-capture"
                 ]
               }
             ]

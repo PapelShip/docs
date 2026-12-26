@@ -1,0 +1,234 @@
+---
+title: "Betrag reservieren und später einziehen"
+sidebarTitle: "Manueller Einzug"
+description: "Reservieren Sie den Betrag beim Bezahlen auf der Karte und ziehen Sie ihn später per Store API ein oder geben Sie ihn frei. Mit Fristen, Webhooks und Fehlern."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "manueller Einzug"
+  - "Autorisierung"
+  - "Kartenreservierung"
+  - "capture"
+  - "void"
+  - "capture_method"
+---
+
+Beim manuellen Einzug genehmigt die Bank des Kunden die Zahlung und reserviert den Betrag, die Karte wird aber noch nicht belastet. Sie prüfen zuerst die Bestellung und ziehen den Betrag dann ein oder geben ihn frei. Das hilft, wenn Sie vor dem Geldeingang den Bestand bestätigen, eine Bestellung prüfen oder die Lieferung vorbereiten müssen.
+
+<Info>
+  Der manuelle Einzug wird für jeden Shop einzeln freigeschaltet. Wenden Sie sich dafür an den PapelShip Support; bis dahin schlagen Bestellungen mit `capture_method: "manual"` mit `MANUAL_CAPTURE_NOT_ENABLED` fehl. Außerdem muss PapelPay in Ihrem Shop aktiv sein. Siehe [Überblick](/de/papelpay/overview).
+</Info>
+
+## So funktioniert es
+
+<Steps>
+  <Step title="Bestellung erstellen">
+    Rufen Sie `POST /api/v1/invoices` mit `"capture_method": "manual"` auf und starten Sie die Kartenzahlung. Leiten Sie den Kunden zu `payment.payment_url` weiter oder zeigen Sie das [Kartenformular auf Ihrer Website](/de/papelpay/card-form).
+  </Step>
+  <Step title="Auf die Reservierung warten">
+    Sobald die Bank die Karte genehmigt, wechselt die Bestellung zu `payment_processing` und Sie erhalten den Webhook `payment.authorized`. Bis hierhin wurde nichts abgebucht und nichts ausgeliefert.
+  </Step>
+  <Step title="Einziehen oder freigeben">
+    Rufen Sie `/capture` auf, um die Karte zu belasten, oder `/void`, um den Betrag freizugeben. Nach dem Einzug wechselt die Bestellung zu `completed` und PapelShip liefert die Produkte aus.
+  </Step>
+</Steps>
+
+Wenn Sie bis `capture_before` nichts davon tun, gibt PapelShip den Betrag frei und die Bestellung läuft ab.
+
+## Bestellung mit Reservierung erstellen
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "buyer@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Send the customer to payment.payment_url
+```
+
+</CodeGroup>
+
+| Body-Feld | Hinweise |
+| :-- | :-- |
+| `capture_method` | `automatic` (Standard) belastet die Karte beim Bezahlen. `manual` reserviert den Betrag nur. |
+| `capture_within_minutes` | So lange haben Sie Zeit für den Einzug, von `15` bis `1440` Minuten. Standard ist `1440` (24 Stunden). Nur zusammen mit `manual` erlaubt. |
+
+Sowohl die Bestellung als auch das `payment`-Objekt enthalten `capture_method`. Lassen Sie `payment_method` weg, wenn Sie die Kartenzahlung später mit `POST /invoices/{invoiceId}/papelpay` starten möchten.
+
+<Note>
+  Der manuelle Einzug ist für Einmalkäufe gedacht. Er lässt sich nicht mit `auto_renew: true` kombinieren, und der Kunde kann die Bestellung im Checkout nicht in ein Abonnement umwandeln.
+</Note>
+
+## Betrag einziehen
+
+Der Aufruf hat keinen Body und zieht immer den gesamten reservierten Betrag ein. Sie können ihn gefahrlos wiederholen: Eine bereits eingezogene Bestellung liefert dasselbe Ergebnis.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Antwort (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+Wenn die Bank erst später bestätigt, steht `authorization.status` auf `capturing`. Liefern Sie selbst nichts aus, bevor Sie `order.completed` erhalten.
+
+## Betrag freigeben
+
+Rufen Sie `/void` auf, wenn Sie die Karte nicht belasten möchten. Die Bestellung wird storniert, sobald die Freigabe bestätigt ist.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+Die Antwort enthält die `invoice`; den Stand der Reservierung finden Sie in `invoice.authorization`. Der Status `voiding` bedeutet, dass die Bestätigung noch aussteht. Warten Sie dann auf den Webhook `payment.voided`. Bei einer Bestellung mit reserviertem Betrag bewirkt `POST /invoices/{invoiceId}/cancel` dasselbe.
+
+Um Geld nach dem Einzug zurückzugeben, erstatten Sie die Bestellung.
+
+## Reservierung abrufen
+
+`GET /api/v1/invoices/{invoiceId}/authorization` liefert den aktuellen Stand, die Frist und die bisher für die Zahlung erfassten Gebühren. Auch `GET /invoices/{invoiceId}` enthält `authorization`, allerdings ohne Gebühren; der Wert ist `null`, bis der Kunde eine Karte eingibt.
+
+| Feld | Bedeutung |
+| :-- | :-- |
+| `status` | Stand der Reservierung. Siehe die nächste Tabelle. |
+| `amount_cents`, `currency` | Der reservierte Betrag. |
+| `authorized_at` | Zeitpunkt, zu dem die Bank die Karte genehmigt hat. |
+| `capture_before` | Frist für den Einzug. Sie kann früher enden, als `capture_within_minutes` vermuten lässt, wenn die Bank den Betrag kürzer reserviert. Richten Sie sich deshalb immer nach diesem Wert. |
+| `captured_at`, `voided_at` | Zeitpunkt der Belastung oder der Freigabe, andernfalls `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` oder `released_by_bank`. `null`, solange der Betrag nicht freigegeben ist oder wird. |
+| `fees` | Liste aus `{ type, amount }`, wobei `type` den Wert `card_processing`, `refund` oder `dispute` hat. `null`, wenn die Gebühren gerade nicht abrufbar sind. Nur an diesem Endpunkt. |
+
+| Status | Bedeutung |
+| :-- | :-- |
+| `pending` | Der Kunde bestätigt die Zahlung noch bei seiner Bank. |
+| `authorized` | Der Betrag ist reserviert. Ziehen Sie ihn ein oder geben Sie ihn frei. |
+| `capturing` | Die Bestätigung des Einzugs steht noch aus. |
+| `captured` | Die Karte wurde belastet. |
+| `voiding` | Die Bestätigung der Freigabe steht noch aus. |
+| `voided` | Der Betrag wurde freigegeben. Die Karte wurde nicht belastet. |
+| `failed` | Die Karte wurde abgelehnt. Der Kunde kann es mit derselben Bestellung erneut versuchen. |
+
+## Webhooks
+
+| Ereignis | Zeitpunkt |
+| :-- | :-- |
+| `payment.authorized` | Die Bank hat die Karte genehmigt und den Betrag reserviert. |
+| `order.completed` | Sie haben den Betrag eingezogen und die Bestellung wurde ausgeliefert. |
+| `payment.voided` | Der Betrag wurde freigegeben, ohne die Karte zu belasten. |
+| `order.cancelled` | Kommt zusammen mit `payment.voided`, wenn Sie den Betrag freigegeben haben. |
+| `order.expired` | Kommt zusammen mit `payment.voided`, wenn die Reservierung aus einem anderen Grund endete, etwa nach Ablauf der Frist. |
+
+Bei `payment.authorized` und `payment.voided` enthält `data.object` die Bestellung samt einem `authorization`-Objekt:
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+Das Beispiel ist gekürzt. Den vollständigen Aufbau und die Signaturprüfung finden Sie unter [Webhooks](/de/user-api/webhooks).
+
+<Tip>
+  Wenn Sie das JavaScript SDK nutzen, übergeben Sie `onAuthorized` an `PapelShip.papelpay.mount`. Der Callback wird mit `{ invoiceId }` anstelle von `onPaid` ausgelöst, sobald der Betrag reserviert ist.
+</Tip>
+
+## Fehler
+
+| Code | Status | Bedeutung |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | Der manuelle Einzug ist für Ihren Shop nicht freigeschaltet. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` liegt außerhalb der Grenzen oder wurde ohne `manual` gesendet, oder `manual` wurde mit `auto_renew: true` kombiniert. `details.field` nennt das Feld. |
+| `NOT_AUTHORIZED` | `409` | Für diese Bestellung ist noch kein Betrag reserviert. Warten Sie auf `payment.authorized`. |
+| `CAPTURE_FAILED` | `409` | Die Karte konnte nicht belastet werden. Der Betrag ist weiterhin reserviert: Versuchen Sie es erneut oder geben Sie ihn frei. |
+| `AUTHORIZATION_VOIDED` | `409` | Der Betrag wurde freigegeben. Erstellen Sie eine neue Bestellung. |
+| `ALREADY_CAPTURED` | `409` | Der Einzug läuft bereits, der Betrag kann nicht mehr freigegeben werden. Erstatten Sie stattdessen die Bestellung. |
+| `INVOICE_PAID` | `409` | Sie haben `/void` für eine bezahlte Bestellung aufgerufen. Erstatten Sie sie stattdessen. |
+| `VOID_FAILED` | `409` | Der Betrag konnte nicht freigegeben werden. Versuchen Sie es gleich noch einmal. |
+| `PAYMENT_AUTHORIZED` | `409` | Sie haben `/complete` für eine Bestellung mit reserviertem Betrag aufgerufen. Verwenden Sie `/capture` oder `/void`. |
+| `NOT_FOUND` | `404` | Die Bestellung existiert nicht oder hat keine Reservierung. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Kartenzahlungen sind kurzzeitig pausiert. Versuchen Sie es später erneut. |

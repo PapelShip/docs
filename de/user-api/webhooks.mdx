@@ -19,6 +19,8 @@ Erstellen Sie Endpunkte unter **Entwickler › Webhooks** oder mit [`POST /webho
 | `order.expired` | Eine Bestellung wurde nicht rechtzeitig bezahlt. |
 | `order.cancelled` | Eine unbezahlte Bestellung wurde storniert. |
 | `order.refunded` | Eine Rückerstattung wurde erfasst. Wird einmal pro erstattetem Betrag gesendet. |
+| `payment.authorized` | Die Bank hat eine Bestellung mit [manuellem Einzug](/de/papelpay/manual-capture) genehmigt und den Betrag reserviert. Enthält `authorization`. |
+| `payment.voided` | Der reservierte Betrag wurde freigegeben, ohne die Karte zu belasten. Enthält `authorization`. |
 | `product.out_of_stock` | Ein Produkt ist ausverkauft. |
 | `product.low_stock` | Eine Variante eines physischen Produkts hat ihren Mindestbestand erreicht. Enthält `variant_id` und `threshold`. |
 | `product.restocked` | Der Lagerbestand eines Produkts wurde aufgefüllt. |

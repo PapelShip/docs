@@ -68,6 +68,7 @@ Le cadre s'agrandit et se réduit en fonction de son contenu. `mount` renvoie `{
 | :-- | :-- | :-- |
 | `onReady` | Le formulaire est chargé. | `{ invoiceId }` |
 | `onPaid` | La carte a été débitée. Se déclenche une seule fois. | `{ invoiceId }` |
+| `onAuthorized` | Le montant est bloqué sur la carte pour une commande en [capture manuelle](/fr/papelpay/manual-capture). Appelé une seule fois, à la place de `onPaid`. | `{ invoiceId }` |
 | `onDeclined` | La carte a été refusée. Le client peut essayer une autre carte. | `{ invoiceId, message }` |
 | `onError` | Le formulaire ne peut pas accepter de paiement. | `{ invoiceId, code }` |
 

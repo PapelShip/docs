@@ -62,6 +62,7 @@ PapelShip JavaScript SDK, PapelPay kart formunu kendi ödeme sayfanızın içine
 | :-- | :-- | :-- |
 | `onReady` | Form yüklendi. | `{ invoiceId }` |
 | `onPaid` | Kart çekildi. Bir kez tetiklenir. | `{ invoiceId }` |
+| `onAuthorized` | [Provizyonlu](/tr/papelpay/manual-capture) siparişte tutar kartta bloke edildi. `onPaid` yerine, bir kez çalışır. | `{ invoiceId }` |
 | `onDeclined` | Kart reddedildi. Müşteri başka bir kart deneyebilir. | `{ invoiceId, message }` |
 | `onError` | Form ödeme alamıyor. | `{ invoiceId, code }` |
 

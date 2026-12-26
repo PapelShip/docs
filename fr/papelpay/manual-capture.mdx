@@ -1,0 +1,234 @@
+---
+title: "Bloquer un montant et le débiter plus tard"
+sidebarTitle: "Capture manuelle"
+description: "Bloquez le montant sur la carte du client au paiement, puis débitez-le ou libérez-le avec la Store API. Délais, statuts, webhooks et erreurs sont détaillés ici."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "capture manuelle"
+  - "autorisation"
+  - "préautorisation"
+  - "capture"
+  - "void"
+  - "capture_method"
+---
+
+Avec la capture manuelle, la banque du client approuve le paiement et bloque le montant, mais la carte n'est pas encore débitée. Vous vérifiez d'abord la commande, puis vous débitez le montant ou vous le libérez. C'est utile lorsque vous devez confirmer le stock, contrôler une commande ou préparer une livraison avant d'encaisser.
+
+<Info>
+  La capture manuelle s'active boutique par boutique. Contactez le support PapelShip pour en bénéficier ; d'ici là, les commandes avec `capture_method: "manual"` échouent avec `MANUAL_CAPTURE_NOT_ENABLED`. PapelPay doit aussi être activé sur votre boutique. Consultez [Présentation](/fr/papelpay/overview).
+</Info>
+
+## Fonctionnement
+
+<Steps>
+  <Step title="Créer la commande">
+    Appelez `POST /api/v1/invoices` avec `"capture_method": "manual"` et lancez le paiement par carte. Redirigez le client vers `payment.payment_url` ou affichez le [formulaire de carte sur votre site](/fr/papelpay/card-form).
+  </Step>
+  <Step title="Attendre le blocage du montant">
+    Lorsque la banque approuve la carte, la commande passe à `payment_processing` et vous recevez le webhook `payment.authorized`. À ce stade, rien n'a été débité ni livré.
+  </Step>
+  <Step title="Débiter ou libérer">
+    Appelez `/capture` pour débiter la carte, ou `/void` pour libérer le montant. Après le débit, la commande passe à `completed` et PapelShip livre les produits.
+  </Step>
+</Steps>
+
+Si vous ne faites ni l'un ni l'autre avant `capture_before`, PapelShip libère le montant et la commande expire.
+
+## Créer une commande avec capture manuelle
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "buyer@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Send the customer to payment.payment_url
+```
+
+</CodeGroup>
+
+| Champ du corps | Remarques |
+| :-- | :-- |
+| `capture_method` | `automatic` (par défaut) débite la carte au moment du paiement. `manual` bloque seulement le montant. |
+| `capture_within_minutes` | Le délai dont vous disposez pour débiter la carte, de `15` à `1440` minutes. Par défaut `1440` (24 heures). Autorisé uniquement avec `manual`. |
+
+La commande et l'objet `payment` renvoient tous deux `capture_method`. N'envoyez pas `payment_method` si vous préférez lancer le paiement par carte plus tard avec `POST /invoices/{invoiceId}/papelpay`.
+
+<Note>
+  La capture manuelle est réservée aux achats uniques. Elle ne peut pas être combinée avec `auto_renew: true`, et le client ne peut pas transformer la commande en abonnement au moment du paiement.
+</Note>
+
+## Débiter le montant
+
+L'appel n'a pas de corps et débite toujours la totalité du montant bloqué. Vous pouvez le répéter sans risque : une commande déjà débitée renvoie le même résultat.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Réponse (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+Si la banque confirme plus tard, `authorization.status` vaut `capturing`. Ne livrez rien de votre côté avant d'avoir reçu `order.completed`.
+
+## Libérer le montant
+
+Appelez `/void` si vous ne souhaitez pas débiter la carte. La commande est annulée une fois la libération confirmée.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+La réponse contient `invoice`, avec l'état du blocage dans `invoice.authorization`. Le statut `voiding` signifie que la confirmation n'est pas encore arrivée : attendez le webhook `payment.voided`. Pour une commande dont le montant est bloqué, `POST /invoices/{invoiceId}/cancel` a le même effet.
+
+Pour rendre l'argent après le débit, remboursez la commande.
+
+## Consulter l'autorisation
+
+`GET /api/v1/invoices/{invoiceId}/authorization` renvoie l'état actuel, la date limite et les frais enregistrés jusqu'ici pour le paiement. `GET /invoices/{invoiceId}` contient aussi `authorization`, sans les frais ; sa valeur est `null` tant que le client n'a pas envoyé de carte.
+
+| Champ | Signification |
+| :-- | :-- |
+| `status` | État de l'autorisation. Voir le tableau suivant. |
+| `amount_cents`, `currency` | Le montant bloqué. |
+| `authorized_at` | Date à laquelle la banque a approuvé la carte. |
+| `capture_before` | Date limite du débit. Elle peut tomber plus tôt que ne l'indique `capture_within_minutes` si la banque bloque le montant moins longtemps : fiez-vous toujours à cette valeur. |
+| `captured_at`, `voided_at` | Date du débit ou de la libération, sinon `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` ou `released_by_bank`. `null` tant que le montant n'est pas libéré ou en cours de libération. |
+| `fees` | Liste de `{ type, amount }`, où `type` vaut `card_processing`, `refund` ou `dispute`. `null` lorsque les frais ne sont pas lisibles pour le moment. Uniquement sur ce point de terminaison. |
+
+| Statut | Signification |
+| :-- | :-- |
+| `pending` | Le client confirme encore le paiement auprès de sa banque. |
+| `authorized` | Le montant est bloqué. Débitez-le ou libérez-le. |
+| `capturing` | Le débit est en attente de confirmation. |
+| `captured` | La carte a été débitée. |
+| `voiding` | La libération est en attente de confirmation. |
+| `voided` | Le montant a été libéré. La carte n'a pas été débitée. |
+| `failed` | La carte a été refusée. Le client peut réessayer sur la même commande. |
+
+## Webhooks
+
+| Événement | Déclenchement |
+| :-- | :-- |
+| `payment.authorized` | La banque a approuvé la carte et bloqué le montant. |
+| `order.completed` | Vous avez débité le montant et la commande a été livrée. |
+| `payment.voided` | Le montant a été libéré sans débiter la carte. |
+| `order.cancelled` | Accompagne `payment.voided` lorsque vous avez libéré le montant. |
+| `order.expired` | Accompagne `payment.voided` lorsque le blocage a pris fin pour une autre raison, par exemple un délai dépassé. |
+
+Pour `payment.authorized` et `payment.voided`, `data.object` contient la commande avec un objet `authorization` :
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+L'exemple est abrégé. Consultez [Webhooks](/fr/user-api/webhooks) pour la structure complète et la vérification de la signature.
+
+<Tip>
+  Avec le SDK JavaScript, passez `onAuthorized` à `PapelShip.papelpay.mount`. Il est appelé avec `{ invoiceId }` à la place de `onPaid` lorsque le montant est bloqué.
+</Tip>
+
+## Erreurs
+
+| Code | Statut | Signification |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | La capture manuelle n'est pas activée pour votre boutique. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` est hors limites ou envoyé sans `manual`, ou `manual` est combiné avec `auto_renew: true`. `details.field` indique le champ. |
+| `NOT_AUTHORIZED` | `409` | Aucun montant n'est encore bloqué pour cette commande. Attendez `payment.authorized`. |
+| `CAPTURE_FAILED` | `409` | La carte n'a pas pu être débitée. Le montant reste bloqué : réessayez ou libérez-le. |
+| `AUTHORIZATION_VOIDED` | `409` | Le montant a été libéré. Créez une nouvelle commande. |
+| `ALREADY_CAPTURED` | `409` | Le débit a déjà commencé, le montant ne peut plus être libéré. Remboursez la commande. |
+| `INVOICE_PAID` | `409` | Vous avez appelé `/void` sur une commande payée. Remboursez-la. |
+| `VOID_FAILED` | `409` | Le montant n'a pas pu être libéré. Réessayez dans un instant. |
+| `PAYMENT_AUTHORIZED` | `409` | Vous avez appelé `/complete` sur une commande dont le montant est bloqué. Utilisez `/capture` ou `/void`. |
+| `NOT_FOUND` | `404` | La commande n'existe pas ou n'a pas d'autorisation. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Les paiements par carte sont momentanément suspendus. Réessayez plus tard. |

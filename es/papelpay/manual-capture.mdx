@@ -1,0 +1,234 @@
+---
+title: "Retenga el importe y cóbrelo más tarde"
+sidebarTitle: "Captura manual"
+description: "Retenga el importe en la tarjeta del cliente al pagar y después cóbrelo o libérelo con la Store API. Incluye plazos, estados, webhooks y códigos de error."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "captura manual"
+  - "autorización"
+  - "retención en tarjeta"
+  - "capture"
+  - "void"
+  - "capture_method"
+---
+
+Con la captura manual, el banco del cliente aprueba el pago y retiene el importe, pero todavía no se cobra la tarjeta. Primero revisa el pedido y después cobra el importe o lo libera. Resulta útil cuando necesita confirmar existencias, revisar un pedido o preparar una entrega antes de recibir el dinero.
+
+<Info>
+  La captura manual se activa tienda por tienda. Escriba al soporte de PapelShip para solicitarla; hasta entonces, los pedidos con `capture_method: "manual"` fallan con `MANUAL_CAPTURE_NOT_ENABLED`. PapelPay también debe estar activo en su tienda. Consulte [Descripción general](/es/papelpay/overview).
+</Info>
+
+## Cómo funciona
+
+<Steps>
+  <Step title="Cree el pedido">
+    Llame a `POST /api/v1/invoices` con `"capture_method": "manual"` e inicie el pago con tarjeta. Envíe al cliente a `payment.payment_url` o muestre el [formulario de tarjeta en su sitio](/es/papelpay/card-form).
+  </Step>
+  <Step title="Espere la retención">
+    Cuando el banco aprueba la tarjeta, el pedido pasa a `payment_processing` y usted recibe el webhook `payment.authorized`. En este punto no se ha cobrado ni entregado nada.
+  </Step>
+  <Step title="Cobre o libere el importe">
+    Llame a `/capture` para cobrar la tarjeta o a `/void` para liberar el importe. Después del cobro, el pedido pasa a `completed` y PapelShip entrega los productos.
+  </Step>
+</Steps>
+
+Si no hace ninguna de las dos cosas antes de `capture_before`, PapelShip libera el importe y el pedido caduca.
+
+## Crear un pedido con captura manual
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "buyer@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Send the customer to payment.payment_url
+```
+
+</CodeGroup>
+
+| Campo del cuerpo | Notas |
+| :-- | :-- |
+| `capture_method` | `automatic` (predeterminado) cobra la tarjeta en el momento del pago. `manual` solo retiene el importe. |
+| `capture_within_minutes` | Tiempo disponible para cobrar, de `15` a `1440` minutos. El valor predeterminado es `1440` (24 horas). Solo se permite con `manual`. |
+
+Tanto el pedido como el objeto `payment` devuelven `capture_method`. No envíe `payment_method` si prefiere iniciar el pago con tarjeta más tarde con `POST /invoices/{invoiceId}/papelpay`.
+
+<Note>
+  La captura manual es para compras únicas. No se puede combinar con `auto_renew: true`, y el cliente no puede convertir el pedido en una suscripción en el checkout.
+</Note>
+
+## Cobrar el importe
+
+La llamada no lleva cuerpo y siempre cobra el importe retenido completo. Puede repetirla sin riesgo: un pedido ya cobrado devuelve el mismo resultado.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Respuesta (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+Si el banco confirma más tarde, `authorization.status` es `capturing`. No entregue nada por su cuenta hasta recibir `order.completed`.
+
+## Liberar el importe
+
+Llame a `/void` cuando no quiera cobrar la tarjeta. El pedido se cancela en cuanto se confirma la liberación.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+La respuesta contiene `invoice`, con el estado de la retención en `invoice.authorization`. El estado `voiding` significa que la confirmación aún no ha llegado: espere el webhook `payment.voided`. En un pedido con el importe retenido, `POST /invoices/{invoiceId}/cancel` hace lo mismo.
+
+Para devolver el dinero después del cobro, reembolse el pedido.
+
+## Consultar la retención
+
+`GET /api/v1/invoices/{invoiceId}/authorization` devuelve el estado actual, la fecha límite y las comisiones registradas hasta el momento para el pago. `GET /invoices/{invoiceId}` también incluye `authorization`, sin las comisiones; es `null` hasta que el cliente envía una tarjeta.
+
+| Campo | Significado |
+| :-- | :-- |
+| `status` | Estado de la retención. Consulte la tabla siguiente. |
+| `amount_cents`, `currency` | El importe retenido. |
+| `authorized_at` | Cuándo aprobó el banco la tarjeta. |
+| `capture_before` | Fecha límite para el cobro. Puede ser anterior a lo que indica `capture_within_minutes` si el banco retiene el importe durante menos tiempo, así que guíese siempre por este valor. |
+| `captured_at`, `voided_at` | Cuándo se cobró la tarjeta o se liberó el importe; en caso contrario, `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` o `released_by_bank`. `null` mientras el importe no se haya liberado ni se esté liberando. |
+| `fees` | Lista de `{ type, amount }`, donde `type` es `card_processing`, `refund` o `dispute`. `null` cuando las comisiones no se pueden leer en ese momento. Solo en este endpoint. |
+
+| Estado | Significado |
+| :-- | :-- |
+| `pending` | El cliente aún está confirmando el pago con su banco. |
+| `authorized` | El importe está retenido. Cóbrelo o libérelo. |
+| `capturing` | El cobro está pendiente de confirmación. |
+| `captured` | Se cobró la tarjeta. |
+| `voiding` | La liberación está pendiente de confirmación. |
+| `voided` | Se liberó el importe. No se cobró la tarjeta. |
+| `failed` | La tarjeta fue rechazada. El cliente puede volver a intentarlo en el mismo pedido. |
+
+## Webhooks
+
+| Evento | Cuándo |
+| :-- | :-- |
+| `payment.authorized` | El banco aprobó la tarjeta y retuvo el importe. |
+| `order.completed` | Usted cobró el importe y el pedido se entregó. |
+| `payment.voided` | Se liberó el importe sin cobrar la tarjeta. |
+| `order.cancelled` | Llega junto con `payment.voided` cuando usted liberó el importe. |
+| `order.expired` | Llega junto con `payment.voided` cuando la retención terminó por otro motivo, por ejemplo, al vencer el plazo. |
+
+En `payment.authorized` y `payment.voided`, `data.object` contiene el pedido con un objeto `authorization`:
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+El ejemplo está abreviado. Consulte [Webhooks](/es/user-api/webhooks) para ver la estructura completa y cómo verificar la firma.
+
+<Tip>
+  Con el SDK de JavaScript, pase `onAuthorized` a `PapelShip.papelpay.mount`. Se ejecuta con `{ invoiceId }` en lugar de `onPaid` cuando el importe queda retenido.
+</Tip>
+
+## Errores
+
+| Código | Estado | Significado |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | La captura manual no está activada en su tienda. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` está fuera de los límites o se envió sin `manual`, o `manual` se combinó con `auto_renew: true`. `details.field` indica el campo. |
+| `NOT_AUTHORIZED` | `409` | Todavía no hay ningún importe retenido para este pedido. Espere `payment.authorized`. |
+| `CAPTURE_FAILED` | `409` | No se pudo cobrar la tarjeta. El importe sigue retenido: inténtelo de nuevo o libérelo. |
+| `AUTHORIZATION_VOIDED` | `409` | Se liberó el importe. Cree un pedido nuevo. |
+| `ALREADY_CAPTURED` | `409` | El cobro ya ha comenzado y el importe no se puede liberar. Reembolse el pedido. |
+| `INVOICE_PAID` | `409` | Llamó a `/void` en un pedido pagado. Reembólselo. |
+| `VOID_FAILED` | `409` | No se pudo liberar el importe. Inténtelo de nuevo en un momento. |
+| `PAYMENT_AUTHORIZED` | `409` | Llamó a `/complete` en un pedido con el importe retenido. Use `/capture` o `/void`. |
+| `NOT_FOUND` | `404` | El pedido no existe o no tiene ninguna retención. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Los pagos con tarjeta están en pausa momentáneamente. Reintente más tarde. |

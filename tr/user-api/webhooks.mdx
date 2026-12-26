@@ -19,6 +19,8 @@ Uç noktaları **Developers › Webhooks** bölümünden veya `POST /webhooks` i
 | `order.expired` | Sipariş zamanında ödenmedi. |
 | `order.cancelled` | Ödenmemiş sipariş iptal edildi. |
 | `order.refunded` | İade kaydedildi. İade edilen her tutar için bir kez. |
+| `payment.authorized` | Banka [provizyonlu](/tr/papelpay/manual-capture) siparişi onayladı ve tutarı bloke etti. `authorization` içerir. |
+| `payment.voided` | Bloke edilen tutar karttan çekilmeden serbest bırakıldı. `authorization` içerir. |
 | `product.out_of_stock` | Ürünün stoku bitti. |
 | `product.low_stock` | Fiziksel ürünün bir varyantı düşük stok eşiğine indi. `variant_id` ve `threshold` içerir. |
 | `product.restocked` | Ürüne stok eklendi. |

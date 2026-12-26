@@ -68,6 +68,7 @@ Der Frame wächst und schrumpft mit seinem Inhalt. `mount` liefert `{ iframe, de
 | :-- | :-- | :-- |
 | `onReady` | Das Formular wurde geladen. | `{ invoiceId }` |
 | `onPaid` | Die Karte wurde belastet. Wird einmal ausgelöst. | `{ invoiceId }` |
+| `onAuthorized` | Der Betrag ist bei einer Bestellung mit [manuellem Einzug](/de/papelpay/manual-capture) reserviert. Wird einmal anstelle von `onPaid` ausgelöst. | `{ invoiceId }` |
 | `onDeclined` | Die Karte wurde abgelehnt. Der Kunde kann eine andere Karte versuchen. | `{ invoiceId, message }` |
 | `onError` | Das Formular kann keine Zahlung annehmen. | `{ invoiceId, code }` |
 

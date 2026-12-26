@@ -62,6 +62,7 @@ The frame grows and shrinks with its content. `mount` returns `{ iframe, destroy
 | :-- | :-- | :-- |
 | `onReady` | The form has loaded. | `{ invoiceId }` |
 | `onPaid` | The card was charged. Fires once. | `{ invoiceId }` |
+| `onAuthorized` | The card is on hold for a [manual capture](/en/papelpay/manual-capture) order. Fires once, in place of `onPaid`. | `{ invoiceId }` |
 | `onDeclined` | The card was declined. The customer can try another card. | `{ invoiceId, message }` |
 | `onError` | The form can't take a payment. | `{ invoiceId, code }` |
 

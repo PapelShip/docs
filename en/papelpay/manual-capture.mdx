@@ -1,0 +1,233 @@
+---
+title: "Hold a card and charge it later"
+sidebarTitle: "Manual capture"
+description: "Hold the amount on the customer's card at checkout, then capture it or release it with the Store API. Covers deadlines, statuses, webhooks and errors."
+icon: "lock"
+keywords:
+  - "papelpay"
+  - "manual capture"
+  - "authorization"
+  - "card hold"
+  - "void"
+  - "capture_method"
+---
+
+With manual capture, the customer's bank approves the payment and holds the amount, but the card isn't charged yet. You check the order first, then either capture the amount or release it. Use it when you need to confirm stock, review an order or prepare a delivery before you take the money.
+
+<Info>
+  Manual capture is turned on per store. Contact PapelShip support to have it enabled; until then, orders with `capture_method: "manual"` fail with `MANUAL_CAPTURE_NOT_ENABLED`. PapelPay must also be active on your store. See [Overview](/en/papelpay/overview).
+</Info>
+
+## How it works
+
+<Steps>
+  <Step title="Create the order">
+    Call `POST /api/v1/invoices` with `"capture_method": "manual"` and start the card payment. Send the customer to `payment.payment_url`, or show the [card form on your site](/en/papelpay/card-form).
+  </Step>
+  <Step title="Wait for the hold">
+    When the bank approves the card, the order becomes `payment_processing` and you receive the `payment.authorized` webhook. Nothing has been charged or delivered at this point.
+  </Step>
+  <Step title="Capture or void">
+    Call `/capture` to charge the card, or `/void` to release the amount. After a capture the order becomes `completed` and PapelShip delivers the products.
+  </Step>
+</Steps>
+
+If you do neither before `capture_before`, PapelShip releases the hold and the order expires.
+
+## Create an order with a hold
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id" \
+  -H "Idempotency-Key: WEB-3051" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "buyer@example.com",
+    "items": [{ "product_id": "a1B2c3D4e5F6", "quantity": 1 }],
+    "payment_method": "PAPELPAY",
+    "capture_method": "manual",
+    "capture_within_minutes": 720
+  }'
+```
+
+```javascript Node.js
+const res = await fetch("https://app.papelship.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    "x-api-key": process.env.PAPELSHIP_API_KEY,
+    "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    "Idempotency-Key": order.id,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    customer_email: order.email,
+    items: [{ product_id: "a1B2c3D4e5F6", quantity: 1 }],
+    payment_method: "PAPELPAY",
+    capture_method: "manual",
+    capture_within_minutes: 720,
+  }),
+});
+const { invoice, payment } = await res.json();
+// Send the customer to payment.payment_url
+```
+
+</CodeGroup>
+
+| Body field | Notes |
+| :-- | :-- |
+| `capture_method` | `automatic` (default) charges the card at checkout. `manual` only holds the amount. |
+| `capture_within_minutes` | How long you have to capture, from `15` to `1440` minutes. Default `1440` (24 hours). Only allowed with `manual`. |
+
+The order and the `payment` object both return `capture_method`. Leave out `payment_method` if you want to start the card payment later with `POST /invoices/{invoiceId}/papelpay`.
+
+<Note>
+  Manual capture is for one-time orders. It can't be combined with `auto_renew: true`, and the customer can't turn the order into a subscription at checkout.
+</Note>
+
+## Capture the payment
+
+The call takes no body and always charges the full held amount. You can repeat it safely: an order that is already captured returns the same result.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/capture \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+```javascript Node.js
+const res = await fetch(
+  `https://app.papelship.com/api/v1/invoices/${invoiceId}/capture`,
+  {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.PAPELSHIP_API_KEY,
+      "x-store-hash": process.env.PAPELSHIP_STORE_ID,
+    },
+  }
+);
+const { invoice, authorization } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response (200)
+{
+  "success": true,
+  "invoice": { "id": "c35ffd-19a1b2c3d4e-8c7a20", "status": "completed", ... },
+  "authorization": {
+    "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+    "object": "authorization",
+    "status": "captured",
+    "amount_cents": 3499,
+    "currency": "USD",
+    "capture_within_minutes": 720,
+    "authorized_at": "2026-12-26T09:00:00Z",
+    "capture_before": "2026-12-26T21:00:00Z",
+    "captured_at": "2026-12-26T10:15:00Z",
+    "voided_at": null,
+    "void_reason": null
+  }
+}
+```
+
+If the bank confirms later, `authorization.status` is `capturing`. Deliver nothing yourself until you receive `order.completed`.
+
+## Release the hold
+
+Call `/void` when you don't want to charge the card. The order is cancelled once the release is confirmed.
+
+```bash
+curl -X POST https://app.papelship.com/api/v1/invoices/c35ffd-19a1b2c3d4e-8c7a20/void \
+  -H "x-api-key: pk_live_your_key" \
+  -H "x-store-hash: your_store_id"
+```
+
+The response contains the `invoice`, with the state of the hold in `invoice.authorization`. A status of `voiding` means the release is still being confirmed; wait for the `payment.voided` webhook. `POST /invoices/{invoiceId}/cancel` does the same for an order with a held card.
+
+To give money back after a capture, refund the order instead.
+
+## Read the hold
+
+`GET /api/v1/invoices/{invoiceId}/authorization` returns the current state, the deadline and the fees recorded for the payment so far. `GET /invoices/{invoiceId}` also includes `authorization`, without the fees; it is `null` until the customer submits a card.
+
+| Field | Meaning |
+| :-- | :-- |
+| `status` | State of the hold. See the next table. |
+| `amount_cents`, `currency` | The held amount. |
+| `authorized_at` | When the bank approved the card. |
+| `capture_before` | Deadline for the capture. It can be earlier than `capture_within_minutes` suggests when the bank holds the amount for a shorter time, so always use this value. |
+| `captured_at`, `voided_at` | When the card was charged or the hold released, otherwise `null`. |
+| `void_reason` | `requested`, `capture_window_ended`, `order_closed` or `released_by_bank`. `null` unless the hold is released or being released. |
+| `fees` | List of `{ type, amount }`, where `type` is `card_processing`, `refund` or `dispute`. `null` when the fees can't be read right now. Only on this endpoint. |
+
+| Status | Meaning |
+| :-- | :-- |
+| `pending` | The customer is still confirming the payment with their bank. |
+| `authorized` | The amount is held. Capture or void it. |
+| `capturing` | The capture is being confirmed. |
+| `captured` | The card was charged. |
+| `voiding` | The release is being confirmed. |
+| `voided` | The hold was released. The card wasn't charged. |
+| `failed` | The card was declined. The customer can try again on the same order. |
+
+## Webhooks
+
+| Event | When |
+| :-- | :-- |
+| `payment.authorized` | The bank approved the card and holds the amount. |
+| `order.completed` | You captured the payment and the order was delivered. |
+| `payment.voided` | The hold was released without charging the card. |
+| `order.cancelled` | Follows `payment.voided` when you released the hold. |
+| `order.expired` | Follows `payment.voided` when the hold ended for another reason, such as a missed deadline. |
+
+`payment.authorized` and `payment.voided` carry the order with an `authorization` object in `data.object`:
+
+```json
+{
+  "type": "payment.authorized",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "c35ffd-19a1b2c3d4e-8c7a20",
+      "status": "payment_processing",
+      "currency": "USD",
+      "total": 34.99,
+      "authorization": {
+        "id": "auth_5f0c1d9e7a3b42c6d8e1f204",
+        "object": "authorization",
+        "status": "authorized",
+        "amount_cents": 3499,
+        "currency": "USD",
+        "capture_before": "2026-12-26T21:00:00Z"
+      }
+    }
+  }
+}
+```
+
+The example is shortened. See [Webhooks](/en/user-api/webhooks) for the full envelope and how to verify the signature.
+
+<Tip>
+  With the JavaScript SDK, pass `onAuthorized` to `PapelShip.papelpay.mount`. It fires with `{ invoiceId }` when the card is held, in place of `onPaid`.
+</Tip>
+
+## Errors
+
+| Code | Status | Meaning |
+| :-- | :-- | :-- |
+| `MANUAL_CAPTURE_NOT_ENABLED` | `403` | Manual capture isn't enabled for your store. |
+| `VALIDATION_FAILED` | `422` | `capture_within_minutes` is out of range or sent without `manual`, or `manual` is combined with `auto_renew: true`. `details.field` names the field. |
+| `NOT_AUTHORIZED` | `409` | No card is held for this order yet. Wait for `payment.authorized`. |
+| `CAPTURE_FAILED` | `409` | The card couldn't be charged. The amount is still held: try again or void it. |
+| `AUTHORIZATION_VOIDED` | `409` | The hold was released. Create a new order. |
+| `ALREADY_CAPTURED` | `409` | The charge has already started, so the hold can't be released. Refund the order instead. |
+| `INVOICE_PAID` | `409` | You called `/void` on a paid order. Refund it instead. |
+| `VOID_FAILED` | `409` | The hold couldn't be released. Try again in a moment. |
+| `PAYMENT_AUTHORIZED` | `409` | You called `/complete` on an order with a held card. Use `/capture` or `/void`. |
+| `NOT_FOUND` | `404` | The order doesn't exist, or it has no hold to read. |
+| `PAPELPAY_UNAVAILABLE` | `503` | Card payments are paused for a moment. Retry later. |

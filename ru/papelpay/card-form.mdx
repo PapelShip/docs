@@ -68,6 +68,7 @@ JavaScript SDK PapelShip встраивает форму карты PapelPay в 
 | :-- | :-- | :-- |
 | `onReady` | Форма загружена. | `{ invoiceId }` |
 | `onPaid` | Оплата с карты списана. Срабатывает один раз. | `{ invoiceId }` |
+| `onAuthorized` | Сумма заблокирована на карте для заказа с [холдированием](/ru/papelpay/manual-capture). Вызывается один раз вместо `onPaid`. | `{ invoiceId }` |
 | `onDeclined` | Карта отклонена. Клиент может попробовать другую карту. | `{ invoiceId, message }` |
 | `onError` | Форма не может принять платеж. | `{ invoiceId, code }` |
 
